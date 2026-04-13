@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reaction Time Experiment</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+            background-color: #f4f4f9;
+            overflow: hidden; /* Prevents scrollbars */
+        }
+
+        /* Screen management */
+        .screen {
+            display: none;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        .active {
+            display: flex;
+        }
+
+        /* Screen 1: Welcome */
+        #welcome-screen {
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal {
+            background: white;
+            padding: 40px;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            text-align: center;
+            max-width: 600px;
+            width: 90%;
+        }
+
+        input {
+            padding: 10px;
+            margin: 15px 0;
+            width: 80%;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+
+        button {
+            padding: 10px 20px;
+            background-color: #28a745;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+
+        button:hover {
+            background-color: #218838;
+        }
+
+        /* Screen 2: Task */
+        #task-screen {
+            position: relative;
+            background-color: #ffffff;
+        }
+
+        #target {
+            position: absolute;
+            width: 100px; /* 50px radius */
+            height: 100px;
+            background-color: #007bff;
+            border-radius: 50%;
+            cursor: pointer;
+            display: none;
+        }
+
+        /* Screen 3: Results */
+        #results-screen {
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            overflow-y: auto; /* Allow scrolling if chart is tall */
+        }
+
+        #chart-container {
+            width: 100%;
+            max-width: 600px;
+            margin-top: 20px;
+            display: none; /* Hidden until data loads */
+        }
+    </style>
+</head>
+<body>
+
+    <div id="welcome-screen" class="screen active">
+        <div class="modal">
+            <h2>Reaction Time Task</h2>
+            <p>Enter your Participant ID. If left blank, one will be generated for you.</p>
+            <input type="text" id="participant-id" placeholder="Enter Participant ID">
+            <br>
+            <button id="start-btn">Start Task</button>
+        </div>
+    </div>
+
+    <div id="task-screen" class="screen">
+        <div id="target"></div>
+    </div>
+
+    <div id="results-screen" class="screen">
+        <div class="modal">
+            <h2>Experiment Complete</h2>
+            <p id="status-text">Submitting your data to the server...</p>
+            
+            <div id="chart-container">
+                <p id="user-avg-display" style="font-weight: bold;"></p>
+                <canvas id="rtChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Configuration ---
+        const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbzs5XLOIQkPuLkGXibBohA4U9JoSZ0doo-z-AV315PSShJtXigZ2ecU5Zup7xzTRCE_qw/exec";
+        const TOTAL_TRIALS = 10;
+        const DELAY_MS = 500;
+        const CIRCLE_SIZE = 100; // 100px diameter (50px radius)
+
+        // --- State Variables ---
+        let participantId = "";
+        let trialCount = 0;
+        let appearanceTime = 0;
+        let reactionData = [];
+
+        // --- DOM Elements ---
+        const welcomeScreen = document.getElementById('welcome-screen');
+        const taskScreen = document.getElementById('task-screen');
+        const resultsScreen = document.getElementById('results-screen');
+        const idInput = document.getElementById('participant-id');
+        const startBtn = document.getElementById('start-btn');
+        const target = document.getElementById('target');
+        const statusText = document.getElementById('status-text');
+        const chartContainer = document.getElementById('chart-container');
+        const userAvgDisplay = document.getElementById('user-avg-display');
+
+        // Register Chart.js Annotation Plugin
+        Chart.register(window['chartjs-plugin-annotation']);
+
+        // --- Helper Functions ---
+        function generateRandomId() {
+            return 'P_' + Math.random().toString(36).substring(2, 10).toUpperCase();
+        }
+
+        function switchScreen(screenToActivate) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            screenToActivate.classList.add('active');
+        }
+
+        // --- Event Listeners ---
+        startBtn.addEventListener('click', () => {
+            participantId = idInput.value.trim() || generateRandomId();
+            switchScreen(taskScreen);
+            scheduleNextTrial();
+        });
+
+        target.addEventListener('click', () => {
+            const reactionTime = Math.round(performance.now() - appearanceTime);
+            
+            trialCount++;
+            reactionData.push({
+                Participant_ID: participantId,
+                Trial_Number: trialCount,
+                Reaction_Time: reactionTime
+            });
+
+            target.style.display = 'none';
+
+            if (trialCount < TOTAL_TRIALS) {
+                scheduleNextTrial();
+            } else {
+                finishExperiment();
+            }
+        });
+
+        // --- Task Logic ---
+        function scheduleNextTrial() {
+            setTimeout(() => {
+                showTarget();
+            }, DELAY_MS);
+        }
+
+        function showTarget() {
+            const maxX = window.innerWidth - CIRCLE_SIZE;
+            const maxY = window.innerHeight - CIRCLE_SIZE;
+            
+            const randomX = Math.floor(Math.random() * maxX);
+            const randomY = Math.floor(Math.random() * maxY);
+
+            target.style.left = `${randomX}px`;
+            target.style.top = `${randomY}px`;
+            target.style.display = 'block';
+
+            appearanceTime = performance.now();
+        }
+
+        // --- Data Submission & Charting Logic ---
+        async function finishExperiment() {
+            switchScreen(resultsScreen);
+
+            try {
+                // 1. Send data sequentially
+                for (let i = 0; i < reactionData.length; i++) {
+                    statusText.innerText = `Submitting trial ${i + 1} of ${TOTAL_TRIALS}...`;
+                    await fetch(WEB_APP_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                        body: JSON.stringify(reactionData[i])
+                    });
+                }
+                
+                statusText.innerText = "Data saved! Fetching historical results...";
+
+                // 2. Calculate User Average
+                const userAvg = reactionData.reduce((sum, trial) => sum + trial.Reaction_Time, 0) / TOTAL_TRIALS;
+                userAvgDisplay.innerText = `Your Average RT: ${Math.round(userAvg)} ms`;
+
+                // 3. Fetch Historical Data
+                const getResponse = await fetch(WEB_APP_URL);
+                const historicalRTs = await getResponse.json();
+
+                // 4. Render Histogram
+                statusText.innerText = "Here is how you compare to everyone else!";
+                statusText.style.color = "#28a745";
+                renderHistogram(historicalRTs, userAvg);
+
+            } catch (error) {
+                console.error('Error:', error);
+                statusText.innerText = "An error occurred while communicating with the server.";
+                statusText.style.color = "red";
+            }
+        }
+
+        function renderHistogram(historicalData, userAvg) {
+            chartContainer.style.display = 'block';
+
+            // Filter out any invalid numbers
+            const validData = historicalData.filter(rt => typeof rt === 'number' && !isNaN(rt));
+            
+            // If the sheet is empty, at least include the user's data
+            if (validData.length === 0) {
+                validData.push(...reactionData.map(d => d.Reaction_Time));
+            }
+
+            // --- Bin the data (50ms intervals) ---
+            const BIN_SIZE = 50;
+            const minRT = Math.floor(Math.min(...validData, userAvg) / BIN_SIZE) * BIN_SIZE;
+            const maxRT = Math.ceil(Math.max(...validData, userAvg) / BIN_SIZE) * BIN_SIZE;
+
+            const labels = [];
+            const counts = [];
+            let userBinIndex = 0;
+
+            // Initialize bins
+            for (let binStart = minRT; binStart <= maxRT; binStart += BIN_SIZE) {
+                labels.push(`${binStart}-${binStart + BIN_SIZE}`);
+                counts.push(0);
+                
+                // Find which bin the user belongs in for our annotation line
+                if (userAvg >= binStart && userAvg < binStart + BIN_SIZE) {
+                    userBinIndex = labels.length - 1;
+                }
+            }
+
+            // Fill bins
+            validData.forEach(rt => {
+                const index = Math.floor((rt - minRT) / BIN_SIZE);
+                if (index >= 0 && index < counts.length) {
+                    counts[index]++;
+                }
+            });
+
+            // Highlight the user's specific bar to act as an additional visual marker
+            const backgroundColors = counts.map((_, i) => 
+                i === userBinIndex ? 'rgba(255, 99, 132, 0.8)' : 'rgba(54, 162, 235, 0.6)'
+            );
+
+            // --- Draw Chart ---
+            const ctx = document.getElementById('rtChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Frequency of Reaction Times',
+                        data: counts,
+                        backgroundColor: backgroundColors,
+                        borderColor: 'rgba(54, 162, 235, 1)',
+                        borderWidth: 1,
+                        barPercentage: 1.0,
+                        categoryPercentage: 1.0 // Removes space between bars for true histogram look
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    scales: {
+                        x: {
+                            title: { display: true, text: 'Reaction Time (ms)' }
+                        },
+                        y: {
+                            title: { display: true, text: 'Number of Trials' },
+                            beginAtZero: true,
+                            ticks: { precision: 0 } // No decimal frequencies
+                        }
+                    },
+                    plugins: {
+                        annotation: {
+                            annotations: {
+                                line1: {
+                                    type: 'line',
+                                    xMin: userBinIndex,
+                                    xMax: userBinIndex,
+                                    borderColor: 'red',
+                                    borderWidth: 3,
+                                    borderDash: [5, 5],
+                                    label: {
+                                        content: 'Your Avg',
+                                        display: true,
+                                        position: 'start',
+                                        backgroundColor: 'rgba(255, 99, 132, 0.9)'
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
